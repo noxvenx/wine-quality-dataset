@@ -1,624 +1,1010 @@
 """
-MASTER STREAMLIT APP - KELOMPOK 1
-Menggabungkan fitur dari:
-main.py, chart.py, controlflow.py, dataview.py,
-form.py, layout.py, dan media.py.
+WINE QUALITY ML — END-TO-END STREAMLIT APPLICATION
+Kelompok 1
 
-Jalankan:
+Run:
     streamlit run master.py
 
-Letakkan winequality-red.csv dan winequality-white.csv
-di folder yang sama dengan file master.py.
+Dataset bawaan (opsional jika menggunakan upload CSV):
+    winequality-red.csv
+    winequality-white.csv
+
+Install:
+    pip install -U streamlit pandas numpy plotly scikit-learn
+
+Tema warna dan font diatur di .streamlit/config.toml.
 """
 
 from pathlib import Path
-from datetime import datetime
+import warnings
 
-import streamlit as st
-import pandas as pd
 import numpy as np
+import pandas as pd
+import plotly.express as px
+import streamlit as st
 
-# Library visualisasi tambahan
-try:
-    import altair as alt
-except ImportError:
-    alt = None
+from sklearn.compose import ColumnTransformer
+from sklearn.decomposition import PCA
+from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier, GradientBoostingClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score, classification_report, confusion_matrix,
+    f1_score, precision_score, recall_score
+)
+from sklearn.model_selection import (
+    train_test_split, RandomizedSearchCV, StratifiedKFold
+)
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
 
-try:
-    import plotly.express as px
-except ImportError:
-    px = None
+warnings.filterwarnings("ignore")
+BASE_DIR = Path(__file__).resolve().parent
 
-try:
-    from PIL import Image
-except ImportError:
-    Image = None
+MEMBERS = [
+    ("Faliza Khairunnisa", "241011400413"),
+    ("Muhammad Reza Alfian", "241011401720"),
+    ("Rizki Novendra", "241011402562"),
+]
 
+# Palet warna grafik
+WINE = "#8E2C48"
+GOLD = "#D4A94E"
+PALETTE = [WINE, GOLD, "#4F6D7A", "#B5546A", "#7A8450"]
+TYPE_COLORS = {"Red": WINE, "White": GOLD, "Red Wine": WINE, "White Wine": GOLD}
+px.defaults.color_discrete_sequence = PALETTE
 
 # =========================================================
-# KONFIGURASI APLIKASI (cukup satu kali dalam aplikasi)
+# PAGE CONFIGURATION & CUSTOM STYLE
 # =========================================================
 st.set_page_config(
-    page_title="Master Streamlit - Kelompok 1",
+    page_title="Wine Quality ML | Kelompok 1",
     page_icon="🍷",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-BASE_DIR = Path(__file__).resolve().parent
+st.markdown("""
+<style>
+.block-container { max-width:1280px; padding-top:3.5rem; padding-bottom:1.5rem; }
+h1, h2, h3 { letter-spacing:-.02em; }
+h3 { font-size:1.12rem !important; }
+
+.eyebrow { color:#8E2C48; font-size:.7rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase; }
+.page-head { border-bottom:1px solid #E5E5EA; padding-bottom:18px; margin-bottom:10px; }
+.page-title { font-size:1.85rem; font-weight:700; letter-spacing:-.025em; line-height:1.25; margin:4px 0; }
+.page-desc { color:#667085; font-size:.95rem; }
+
+.hero { background:linear-gradient(120deg,#3B0F1F 0%,#6E1F38 60%,#8E2C48 100%); border-radius:18px; padding:36px 40px; margin-bottom:8px; }
+.hero .eyebrow { color:#E9C97F; }
+.hero-title { color:#FFF; font-size:clamp(2rem,3.6vw,2.7rem); font-weight:700; letter-spacing:-.03em; line-height:1.15; margin:10px 0 12px; }
+.hero-copy { color:rgba(255,255,255,.82); max-width:720px; line-height:1.65; }
+
+[data-testid="stMetric"] { background:#FFF; box-shadow:0 1px 3px rgba(16,24,40,.06); }
+[data-testid="stMetricValue"] { font-size:1.65rem; font-weight:700; }
+[class*="st-key-card"], [data-testid="stForm"] { background:#FFF; box-shadow:0 1px 3px rgba(16,24,40,.06); }
+
+.flow { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
+.flow div { display:flex; align-items:center; gap:8px; background:#FFF; border:1px solid #E5E5EA; border-radius:999px; padding:7px 15px 7px 8px; font-size:.84rem; font-weight:500; }
+.flow b { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:#F6E9ED; color:#8E2C48; font-size:.72rem; }
+
+/* Sidebar */
+.brand { font-size:1.15rem; font-weight:700; letter-spacing:-.02em; }
+.brand-sub { font-size:.78rem; color:#667085; }
+.nav-group { font-size:.67rem; font-weight:700; letter-spacing:.11em; color:#98A2B3; padding:10px 0 2px; }
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+.st-key-nav { gap:2px; }
+.st-key-nav button { justify-content:flex-start; min-height:34px; padding:4px 10px; border:0; }
+.st-key-nav button > div, .st-key-nav button span { justify-content:flex-start; }
+.st-key-nav button p { font-size:.87rem; }
+.st-key-nav button[kind="primary"] { background:#F6E9ED; color:#8E2C48; }
+.st-key-nav button[kind="primary"] p { font-weight:600; }
+.st-key-nav button[kind="tertiary"]:hover { background:#F5F0F2; color:#8E2C48; }
+.members { background:#F7F7F9; border:1px solid #E5E5EA; border-radius:12px; padding:6px 12px; }
+.member { display:flex; align-items:center; gap:10px; padding:7px 0; }
+.avatar { flex:none; width:32px; height:32px; border-radius:50%; background:#8E2C48; color:#FFF; display:flex; align-items:center; justify-content:center; font-size:.7rem; font-weight:700; }
+.member strong { display:block; font-size:.8rem; line-height:1.3; }
+.member small { color:#667085; font-size:.72rem; }
+
+.result { background:linear-gradient(120deg,#3B0F1F,#8E2C48); border-radius:16px; padding:24px; text-align:center; color:#FFF; }
+.result span { display:block; color:#E9C97F; font-size:.7rem; font-weight:700; letter-spacing:.14em; }
+.result strong { font-size:3.4rem; line-height:1.2; }
+.footer { text-align:center; color:#98A2B3; font-size:.72rem; border-top:1px solid #E5E5EA; padding-top:18px; margin-top:28px; }
+</style>
+""", unsafe_allow_html=True)
 
 
 # =========================================================
-# LOAD DAN PERSIAPAN DATASET
+# DATA HELPERS
 # =========================================================
 @st.cache_data
 def load_default_data():
     red_path = BASE_DIR / "winequality-red.csv"
     white_path = BASE_DIR / "winequality-white.csv"
-
-    if not red_path.exists() or not white_path.exists():
-        missing = []
-        if not red_path.exists():
-            missing.append("winequality-red.csv")
-        if not white_path.exists():
-            missing.append("winequality-white.csv")
+    missing = [p.name for p in (red_path, white_path) if not p.exists()]
+    if missing:
         raise FileNotFoundError(
-            "Dataset tidak ditemukan: " + ", ".join(missing)
-            + ". Letakkan kedua file CSV di folder yang sama dengan master.py."
+            "Dataset bawaan belum lengkap: " + ", ".join(missing)
+            + ". Letakkan kedua CSV di folder yang sama dengan master.py "
+            "atau unggah dataset melalui sidebar."
         )
 
     red = pd.read_csv(red_path, sep=None, engine="python")
     white = pd.read_csv(white_path, sep=None, engine="python")
-    red["jenis"] = "Red Wine"
-    white["jenis"] = "White Wine"
+    red["wine_type"] = "Red"
+    white["wine_type"] = "White"
     return pd.concat([red, white], ignore_index=True)
 
 
-def normalize_dataset(frame):
-    """Menyeragamkan kolom jenis untuk dataset default maupun unggahan."""
-    data = frame.copy()
-    if "jenis" not in data.columns:
-        if "jenis_wine" in data.columns:
-            data["jenis"] = data["jenis_wine"].replace(
-                {"Red": "Red Wine", "White": "White Wine"}
-            )
+def read_uploaded_csv(upload):
+    frame = pd.read_csv(upload, sep=None, engine="python")
+    if "wine_type" not in frame.columns:
+        if "jenis" in frame.columns:
+            frame["wine_type"] = frame["jenis"].astype(str)
+        elif "type" in frame.columns:
+            frame["wine_type"] = frame["type"].astype(str)
         else:
-            data["jenis"] = "Dataset Kustom"
-    if "jenis_wine" not in data.columns:
-        data["jenis_wine"] = data["jenis"].replace(
-            {"Red Wine": "Red", "White Wine": "White"}
-        )
-    return data
+            frame["wine_type"] = "Custom"
+    return frame
 
 
-try:
-    default_df = normalize_dataset(load_default_data())
-    dataset_error = None
-except Exception as exc:
-    default_df = pd.DataFrame()
-    dataset_error = str(exc)
+def numeric_features(frame):
+    excluded = {"quality", "wine_type", "jenis", "jenis_wine", "type"}
+    return [
+        col for col in frame.select_dtypes(include=np.number).columns
+        if col not in excluded
+    ]
 
 
-def has_columns(data, columns):
-    return all(column in data.columns for column in columns)
+def prepare_xy(frame):
+    if "quality" not in frame.columns:
+        raise ValueError("Kolom target 'quality' tidak ditemukan.")
+    features = numeric_features(frame)
+    if not features:
+        raise ValueError("Tidak ditemukan fitur numerik untuk pemodelan.")
+
+    clean = frame.dropna(subset=["quality"]).copy()
+    X = clean[features].apply(pd.to_numeric, errors="coerce")
+    y_numeric = pd.to_numeric(clean["quality"], errors="coerce")
+    valid = y_numeric.notna()
+    X = X.loc[valid]
+    y = y_numeric.loc[valid].astype(int)
+
+    if y.nunique() < 2:
+        raise ValueError("Target quality harus memiliki minimal dua kelas.")
+    return X, y, features
 
 
-def safe_mean(data, column):
-    return float(data[column].mean()) if column in data.columns and not data.empty else 0.0
-
-
-def convert_df_to_csv(data):
-    return data.to_csv(index=False).encode("utf-8")
-
-
-# =========================================================
-# SIDEBAR NAVIGASI DAN IDENTITAS
-# =========================================================
-st.sidebar.title("🍷 Master Streamlit")
-st.sidebar.caption("Aplikasi gabungan materi Streamlit - Kelompok 1")
-page = st.sidebar.radio(
-    "Navigasi Materi",
-    [
-        "🏠 Beranda",
-        "📈 Visualisasi Grafik",
-        "📋 Data & Metadata",
-        "🎛️ Form & Widget",
-        "🔀 Control Flow",
-        "🎬 Media",
-    ],
-)
-
-st.sidebar.divider()
-st.sidebar.markdown("**Anggota Kelompok 1**")
-st.sidebar.write("1. Faliza Khairunnisa - 241011400413")
-st.sidebar.write("2. Muhammad Reza Alfian - 241011401720")
-st.sidebar.write("3. Rizki Novendra - 241011402562")
-
-
-# =========================================================
-# BERANDA - DARI main.py
-# =========================================================
-if page == "🏠 Beranda":
-    st.title("🍷 Prediksi dan Analisis Kualitas Wine")
-    st.subheader("Aplikasi Pembelajaran Streamlit - Kelompok 1")
-    st.write(
-        "Aplikasi ini menggabungkan seluruh implementasi materi Streamlit "
-        "dalam satu file master dengan navigasi sidebar."
-    )
-
-    if dataset_error:
-        st.error(dataset_error)
-    else:
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Total Sampel", f"{len(default_df):,}")
-        c2.metric("Jumlah Kolom", len(default_df.columns))
-        c3.metric("Jenis Dataset", "Red & White")
-
-        st.markdown("### Materi yang tersedia")
-        st.markdown(
-            """
-            - **Visualisasi Grafik:** Line, Area, Bar, Altair, Vega-Lite,
-              Plotly, dan peta simulasi.
-            - **Data & Metadata:** Metrik statistik, dataframe interaktif,
-              tabel statis, dan JSON.
-            - **Form & Widget:** Upload CSV, filter, input, editor data,
-              download CSV, tombol aksi, dan kamera.
-            - **Control Flow:** `st.stop()`, `st.form()`,
-              `st.form_submit_button()`, dan `st.rerun()`.
-            - **Media:** Menampilkan gambar, audio, dan video.
-            """
-        )
-        st.subheader("Pratinjau Dataset")
-        st.dataframe(default_df.head(10), use_container_width=True)
-
-    st.info("Pilih salah satu materi melalui menu navigasi di sebelah kiri.")
-
-
-# =========================================================
-# VISUALISASI GRAFIK - DARI chart.py
-# =========================================================
-elif page == "📈 Visualisasi Grafik":
-    st.title("📊 Dashboard Visualisasi Wine Quality")
-    st.write("Implementasi berbagai jenis grafik menggunakan dataset Wine Quality.")
-
-    if dataset_error:
-        st.error(dataset_error)
-        st.stop()
-
-    df = default_df.copy()
-    if not has_columns(df, ["quality", "alcohol", "pH"]):
-        st.error("Dataset harus memiliki kolom quality, alcohol, dan pH.")
-        st.stop()
-
-    # Data persiapan grafik
-    line_data = df.groupby("quality")[["alcohol", "pH"]].mean()
-    area_cols = [c for c in ["fixed acidity", "volatile acidity"] if c in df.columns]
-    area_data = df.groupby("quality")[area_cols].mean() if area_cols else pd.DataFrame()
-    bar_data = pd.crosstab(df["quality"], df["jenis"])
-
-    chart_tabs = st.tabs([
-        "📚 Tampilkan Semua", "📈 Line", "🌊 Area", "📊 Bar",
-        "✨ Altair", "🌐 Vega-Lite", "📉 Plotly", "🗺️ Map"
+def make_pipeline(model_name, feature_columns):
+    numeric_pipeline = Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler()),
+    ])
+    preprocessing = ColumnTransformer([
+        ("numeric", numeric_pipeline, list(feature_columns))
     ])
 
-    with chart_tabs[0]:
-        st.subheader("Seluruh Visualisasi")
-        st.markdown("### 1. Line Chart")
-        st.line_chart(line_data)
-        if not area_data.empty:
-            st.markdown("### 2. Area Chart")
-            st.area_chart(area_data)
-        st.markdown("### 3. Bar Chart")
-        st.bar_chart(bar_data)
-
-        sample = df.sample(n=min(500, len(df)), random_state=42)
-        if alt is not None:
-            st.markdown("### 4. Altair Chart")
-            alt_chart = (
-                alt.Chart(sample)
-                .mark_circle(size=60)
-                .encode(
-                    x="alcohol:Q",
-                    y="volatile acidity:Q" if "volatile acidity" in sample.columns else "pH:Q",
-                    color="jenis:N",
-                    tooltip=[c for c in ["alcohol", "volatile acidity", "quality", "jenis"] if c in sample.columns],
-                )
-                .interactive()
-            )
-            st.altair_chart(alt_chart, use_container_width=True)
-        else:
-            st.warning("Altair belum terpasang. Jalankan: pip install altair")
-
-        st.markdown("### 5. Vega-Lite Chart")
-        vega_y = "alcohol" if "alcohol" in sample.columns else "quality"
-        vega_spec = {
-            "mark": "point",
-            "encoding": {
-                "x": {"field": "pH", "type": "quantitative"},
-                "y": {"field": vega_y, "type": "quantitative"},
-                "color": {"field": "jenis", "type": "nominal"},
-            },
-        }
-        st.vega_lite_chart(sample, vega_spec, use_container_width=True)
-
-        if px is not None and has_columns(df, ["residual sugar", "alcohol", "quality", "density"]):
-            st.markdown("### 6. Plotly Chart")
-            fig = px.scatter(
-                sample, x="residual sugar", y="alcohol", color="quality",
-                size="density", hover_name="jenis",
-                title="Sebaran Residual Sugar vs Alkohol berdasarkan Kualitas",
-            )
-            st.plotly_chart(fig, use_container_width=True)
-        elif px is None:
-            st.warning("Plotly belum terpasang. Jalankan: pip install plotly")
-
-        st.markdown("### 7. Peta")
-        np.random.seed(42)
-        map_data = pd.DataFrame(
-            np.random.randn(100, 2) / [50, 50] + [-6.39, 106.81],
-            columns=["lat", "lon"],
-        )
-        st.info(
-            "Dataset Wine Quality tidak memiliki koordinat GPS. "
-            "Titik pada peta ini adalah koordinat simulasi di sekitar Depok/Jakarta."
-        )
-        st.map(map_data)
-
-    with chart_tabs[1]:
-        st.subheader("Line Chart (`st.line_chart`)")
-        st.write("Tren rata-rata kadar alkohol dan pH berdasarkan skor kualitas wine.")
-        st.line_chart(line_data)
-
-    with chart_tabs[2]:
-        st.subheader("Area Chart (`st.area_chart`)")
-        if not area_data.empty:
-            st.write("Komponen fixed acidity dan volatile acidity berdasarkan kualitas.")
-            st.area_chart(area_data)
-        else:
-            st.warning("Kolom acidity tidak tersedia pada dataset.")
-
-    with chart_tabs[3]:
-        st.subheader("Bar Chart (`st.bar_chart`)")
-        st.write("Perbandingan jumlah Red Wine dan White Wine pada setiap skor kualitas.")
-        st.bar_chart(bar_data)
-
-    with chart_tabs[4]:
-        st.subheader("Altair (`st.altair_chart`)")
-        if alt is None:
-            st.warning("Altair belum terpasang. Jalankan: pip install altair")
-        elif "volatile acidity" not in df.columns:
-            st.warning("Kolom volatile acidity tidak tersedia.")
-        else:
-            sample = df.sample(n=min(500, len(df)), random_state=42)
-            chart = alt.Chart(sample).mark_circle(size=60).encode(
-                x="alcohol:Q", y="volatile acidity:Q", color="jenis:N",
-                tooltip=["alcohol:Q", "volatile acidity:Q", "quality:Q", "jenis:N"],
-            ).interactive()
-            st.altair_chart(chart, use_container_width=True)
-
-    with chart_tabs[5]:
-        st.subheader("Vega-Lite (`st.vega_lite_chart`)")
-        sample = df.sample(n=min(300, len(df)), random_state=42)
-        spec = {
-            "mark": "point",
-            "encoding": {
-                "x": {"field": "pH", "type": "quantitative"},
-                "y": {"field": "alcohol", "type": "quantitative"},
-                "color": {"field": "jenis", "type": "nominal"},
-            },
-        }
-        st.vega_lite_chart(sample, spec, use_container_width=True)
-
-    with chart_tabs[6]:
-        st.subheader("Plotly (`st.plotly_chart`)")
-        if px is None:
-            st.warning("Plotly belum terpasang. Jalankan: pip install plotly")
-        elif has_columns(df, ["residual sugar", "alcohol", "quality", "density"]):
-            sample = df.sample(n=min(500, len(df)), random_state=42)
-            fig = px.scatter(
-                sample, x="residual sugar", y="alcohol", color="quality",
-                size="density", hover_name="jenis",
-                title="Sebaran Residual Sugar vs Alkohol berdasarkan Kualitas",
-            )
-            st.plotly_chart(fig, use_container_width=True)
-        else:
-            st.warning("Kolom yang diperlukan untuk grafik Plotly tidak lengkap.")
-
-    with chart_tabs[7]:
-        st.subheader("Peta Geografis (`st.map`)")
-        np.random.seed(42)
-        map_data = pd.DataFrame(
-            np.random.randn(100, 2) / [50, 50] + [-6.39, 106.81],
-            columns=["lat", "lon"],
-        )
-        st.info("Koordinat berikut merupakan data simulasi di sekitar Depok/Jakarta, bukan lokasi sampel wine.")
-        st.map(map_data)
-
-
-# =========================================================
-# DATA VIEW DAN LAYOUT - DARI dataview.py & layout.py
-# =========================================================
-elif page == "📋 Data & Metadata":
-    st.title("🍷 Analisis Data & Metadata Wine Quality")
-    st.write("Menggabungkan `st.metric`, `st.dataframe`, `st.table`, dan `st.json`.")
-
-    if dataset_error:
-        st.error(dataset_error)
-        st.stop()
-
-    df = default_df.copy()
-    pilihan = st.sidebar.selectbox(
-        "Filter Jenis Wine",
-        ["Semua", "Red Wine", "White Wine"],
-        key="data_type_filter",
-    )
-    if pilihan == "Red Wine":
-        filtered = df[df["jenis"] == "Red Wine"]
-    elif pilihan == "White Wine":
-        filtered = df[df["jenis"] == "White Wine"]
-    else:
-        filtered = df
-
-    st.subheader("📊 Ringkasan Statistik Utama")
-    cols = st.columns(4)
-    cols[0].metric("Total Baris Data", f"{len(filtered):,} baris")
-    if "alcohol" in filtered.columns:
-        cols[1].metric("Rata-rata Alkohol", f"{safe_mean(filtered, 'alcohol'):.2f} %")
-    if "pH" in filtered.columns:
-        cols[2].metric("Rata-rata pH", f"{safe_mean(filtered, 'pH'):.2f}")
-    if "quality" in filtered.columns:
-        cols[3].metric("Rata-rata Kualitas", f"{safe_mean(filtered, 'quality'):.2f} / 9")
-
-    st.divider()
-    st.subheader("📋 Dataframe Interaktif (`st.dataframe`)")
-    st.caption("Klik kepala kolom untuk mengurutkan data.")
-    st.dataframe(filtered, use_container_width=True)
-
-    with st.expander("Lihat Tabel Statis (`st.table`)"):
-        st.write("Contoh lima baris pertama dalam tabel statis.")
-        st.table(filtered.head(5))
-
-    st.divider()
-    st.subheader("📄 Metadata Dataset (`st.json`)")
-    metadata = {
-        "Informasi_Dataset": {
-            "Filter_Aktif": pilihan,
-            "Total_Baris_Terfilter": int(filtered.shape[0]),
-            "Total_Kolom": int(filtered.shape[1]),
-            "Daftar_Fitur": list(filtered.columns),
-        },
-        "Statistik_Ringkas": {},
-        "Konfigurasi_Model_ML": {
-            "Algoritma": "Random Forest Classifier",
-            "Test_Size": 0.2,
-            "Random_State": 42,
-            "Status_Model": "Siap Dilatih",
-        },
+    models = {
+        "Random Forest": RandomForestClassifier(
+            n_estimators=250, random_state=42, class_weight="balanced"
+        ),
+        "Extra Trees": ExtraTreesClassifier(
+            n_estimators=250, random_state=42, class_weight="balanced"
+        ),
+        "Gradient Boosting": GradientBoostingClassifier(random_state=42),
+        "Logistic Regression": LogisticRegression(
+            max_iter=2000, class_weight="balanced"
+        ),
+        "Support Vector Machine": SVC(
+            class_weight="balanced", probability=True, random_state=42
+        ),
     }
-    for col in ["alcohol", "pH"]:
-        if col in filtered.columns:
-            metadata["Statistik_Ringkas"][f"Rata_{col}"] = float(filtered[col].mean())
-    if "quality" in filtered.columns and not filtered.empty:
-        metadata["Statistik_Ringkas"]["Kualitas_Maksimum"] = int(filtered["quality"].max())
-        metadata["Statistik_Ringkas"]["Kualitas_Minimum"] = int(filtered["quality"].min())
-    st.json(metadata)
+    return Pipeline([
+        ("preprocessing", preprocessing),
+        ("model", models[model_name]),
+    ])
 
 
-# =========================================================
-# FORM DAN WIDGET - DARI form.py
-# =========================================================
-elif page == "🎛️ Form & Widget":
-    st.title("🎛️ Implementasi Input Form & Widget Streamlit")
-    st.write("Upload dataset, filter parameter, input evaluator, edit data, unduh CSV, dan kamera.")
+def train_model(frame, model_name, test_size, random_state):
+    X, y, features = prepare_xy(frame)
+    counts = y.value_counts()
+    if counts.min() < 2:
+        raise ValueError(
+            "Setiap kelas quality harus memiliki minimal dua sampel "
+            "agar pembagian data stratified dapat dilakukan."
+        )
 
-    if dataset_error:
-        st.error(dataset_error)
-        st.stop()
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=random_state, stratify=y
+    )
+    pipeline = make_pipeline(model_name, features)
+    pipeline.fit(X_train, y_train)
+    predictions = pipeline.predict(X_test)
 
-    uploaded = st.sidebar.file_uploader(
-        "Upload Dataset Kustom (CSV)",
-        type=["csv"],
-        accept_multiple_files=False,
-        key="custom_dataset_upload",
+    metrics = {
+        "accuracy": accuracy_score(y_test, predictions),
+        "precision": precision_score(y_test, predictions, average="weighted", zero_division=0),
+        "recall": recall_score(y_test, predictions, average="weighted", zero_division=0),
+        "f1": f1_score(y_test, predictions, average="weighted", zero_division=0),
+    }
+    return {
+        "pipeline": pipeline,
+        "features": features,
+        "X_train": X_train,
+        "X_test": X_test,
+        "y_train": y_train,
+        "y_test": y_test,
+        "predictions": predictions,
+        "metrics": metrics,
+        "model_name": model_name,
+    }
+
+
+def style_chart(fig, height=None):
+    fig.update_layout(
+        template="plotly_white",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Inter, sans-serif", color="#344054"),
+        margin=dict(l=10, r=10, t=30, b=10),
+    )
+    fig.update_xaxes(gridcolor="#EAECF0", zeroline=False)
+    fig.update_yaxes(gridcolor="#EAECF0", zeroline=False)
+    if height:
+        fig.update_layout(height=height)
+    return fig
+
+
+def show_chart(fig, height=None):
+    st.plotly_chart(style_chart(fig, height), width="stretch", theme=None)
+
+
+def card(key):
+    """Kotak putih berbingkai untuk mengelompokkan konten."""
+    return st.container(border=True, key=f"card_{key}")
+
+
+def page_header(section, title, description):
+    st.markdown(
+        f'<div class="page-head"><div class="eyebrow">{section}</div>'
+        f'<div class="page-title">{title}</div>'
+        f'<div class="page-desc">{description}</div></div>',
+        unsafe_allow_html=True,
     )
 
-    if uploaded is not None:
-        try:
-            working_df = normalize_dataset(pd.read_csv(uploaded, sep=None, engine="python"))
-            st.sidebar.success("Dataset kustom berhasil diunggah.")
-        except Exception as exc:
-            st.sidebar.error(f"CSV tidak dapat dibaca: {exc}")
-            working_df = default_df.copy()
+
+def show_model_scores(metrics):
+    columns = st.columns(4)
+    labels = ["Accuracy", "Precision", "Recall", "F1-score"]
+    keys = ["accuracy", "precision", "recall", "f1"]
+    for column, label, key in zip(columns, labels, keys):
+        column.metric(label, f"{metrics[key]:.3f}", border=True)
+
+
+def show_metrics(frame):
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total Sampel", f"{len(frame):,}", border=True)
+    c2.metric("Fitur Numerik", len(numeric_features(frame)), border=True)
+    if "quality" in frame.columns:
+        quality = pd.to_numeric(frame["quality"], errors="coerce")
+        c3.metric("Rata-rata Quality", f"{quality.mean():.2f}", border=True)
+        c4.metric("Jumlah Kelas", int(quality.nunique()), border=True)
     else:
-        working_df = default_df.copy()
+        c3.metric("Target", "Tidak tersedia", border=True)
+        c4.metric("Status", "Eksplorasi", border=True)
 
-    st.sidebar.subheader("Filter Jenis Wine")
-    available_types = list(working_df["jenis"].dropna().unique())
-    selected_types = st.sidebar.multiselect(
-        "Pilih jenis",
-        options=available_types,
-        default=available_types,
+
+# =========================================================
+# SIDEBAR NAVIGATION
+# =========================================================
+PAGES = {
+    "PENGANTAR": [
+        "Beranda",
+        "Dashboard Analisis",
+        "Tentang Dataset",
+        "Eksplorasi Data (EDA)",
+    ],
+    "PERSIAPAN DATA": [
+        "Persiapan Data",
+        "Reduksi Dimensi (PCA)",
+    ],
+    "PEMODELAN": [
+        "Modelling & Evaluasi",
+        "Optimasi Model",
+    ],
+    "PENERAPAN": [
+        "Prediksi Satu Sampel",
+        "Prediksi Massal (CSV)",
+        "Kesimpulan & Saran",
+    ],
+}
+
+PAGE_ICONS = {
+    "Beranda": "home",
+    "Dashboard Analisis": "dashboard",
+    "Tentang Dataset": "database",
+    "Eksplorasi Data (EDA)": "query_stats",
+    "Persiapan Data": "cleaning_services",
+    "Reduksi Dimensi (PCA)": "scatter_plot",
+    "Modelling & Evaluasi": "model_training",
+    "Optimasi Model": "tune",
+    "Prediksi Satu Sampel": "science",
+    "Prediksi Massal (CSV)": "upload_file",
+    "Kesimpulan & Saran": "fact_check",
+}
+
+if "active_page" not in st.session_state:
+    st.session_state.active_page = "Beranda"
+
+
+def go_to(page):
+    st.session_state.active_page = page
+
+
+active_page = st.session_state.active_page
+
+with st.sidebar:
+    st.markdown(
+        '<div class="brand">🍷 Wine Quality ML</div>'
+        '<div class="brand-sub">End-to-End Machine Learning · Kelompok 1</div>',
+        unsafe_allow_html=True,
     )
-    if "jenis" in working_df.columns:
-        working_df = working_df[working_df["jenis"].isin(selected_types)]
 
-    col_main, col_note = st.columns([2, 1])
-    with col_main:
-        st.subheader("📊 Filter Parameter Kimia Wine")
-        if "alcohol" in working_df.columns and not working_df.empty:
-            min_alcohol = float(working_df["alcohol"].min())
-            max_alcohol = float(working_df["alcohol"].max())
-            if min_alcohol < max_alcohol:
-                default_low = max(min_alcohol, min(9.0, max_alcohol))
-                default_high = max(default_low, min(13.0, max_alcohol))
-                alcohol_range = st.slider(
-                    "Kadar Alkohol (%)",
-                    min_value=min_alcohol,
-                    max_value=max_alcohol,
-                    value=(default_low, default_high),
+    with st.container(key="nav"):
+        for section, items in PAGES.items():
+            st.markdown(f'<div class="nav-group">{section}</div>', unsafe_allow_html=True)
+            for item in items:
+                st.button(
+                    item,
+                    key=f"nav_{item}",
+                    icon=f":material/{PAGE_ICONS[item]}:",
+                    type="primary" if item == active_page else "tertiary",
+                    width="stretch",
+                    on_click=go_to,
+                    args=(item,),
                 )
-                working_df = working_df[
-                    working_df["alcohol"].between(alcohol_range[0], alcohol_range[1])
-                ]
-            else:
-                st.caption("Rentang alkohol tidak dapat dibuat karena nilainya seragam.")
-        else:
-            st.info("Kolom alcohol tidak tersedia atau dataset kosong.")
-
-        ph_category = st.select_slider(
-            "Rentang Tingkat Keasaman (pH)",
-            options=["Sangat Asam (<3.0)", "Asam Sedang (3.0-3.3)", "Tinggi (>3.3)"],
-            value="Asam Sedang (3.0-3.3)",
-        )
-        st.caption(f"Kategori pH yang dipilih: {ph_category}")
-
-    with col_note:
-        st.subheader("📝 Catatan Evaluator")
-        evaluator = st.text_input("Nama Sommelier / Analyst:", value="Reza")
-        test_date = st.date_input("Tanggal Sesi Pengujian:", value=datetime.now().date())
-        show_summary = st.checkbox("Tampilkan Ringkasan Evaluasi", value=True)
-
-    if show_summary:
-        st.info(
-            f"Sesi Evaluasi oleh: {evaluator} | Tanggal: {test_date} | "
-            f"Total Data Terfilter: {len(working_df)} sampel"
-        )
 
     st.divider()
-    st.subheader("✏️ Editor Data Interaktif (`st.data_editor`)")
-    st.caption("Edit data pada tabel berikut. Contoh dibatasi maksimal 10 baris seperti implementasi awal.")
-    edited_df = st.data_editor(
-        working_df.head(10).copy(),
-        num_rows="dynamic",
-        use_container_width=True,
-        key="wine_data_editor",
+    st.markdown('<div class="nav-group">ANGGOTA KELOMPOK 1</div>', unsafe_allow_html=True)
+    member_rows = "".join(
+        '<div class="member">'
+        f'<div class="avatar">{"".join(word[0] for word in name.split()[:2])}</div>'
+        f'<div><strong>{name}</strong><small>NIM {nim}</small></div></div>'
+        for name, nim in MEMBERS
     )
+    st.markdown(f'<div class="members">{member_rows}</div>', unsafe_allow_html=True)
 
-    c1, c2 = st.columns(2)
-    with c1:
-        st.download_button(
-            "📥 Download Hasil Edit (CSV)",
-            data=convert_df_to_csv(edited_df),
-            file_name="wine_quality_edited.csv",
-            mime="text/csv",
-        )
-    with c2:
-        if st.button("🔄 Reset / Klik Tombol Aksi"):
-            st.success("Tombol berhasil diklik! Ubah filter atau muat ulang halaman untuk mengatur ulang tampilan.")
-
-    st.divider()
-    st.subheader("📷 Visual Input: Kamera (`st.camera_input`)")
-    st.caption("Gunakan kamera perangkat untuk mengambil foto sampel.")
-    photo = st.camera_input("Ambil Foto Sampel Botol / Gelas Wine")
-    if photo is not None:
-        st.image(photo, caption="Hasil Foto Sampel", use_container_width=True)
-
-
-# =========================================================
-# CONTROL FLOW - DARI controlflow.py
-# =========================================================
-elif page == "🔀 Control Flow":
-    st.title("🔀 Implementasi Control Flow di Streamlit")
-    st.write("Contoh penggunaan `st.stop()`, `st.form()`, `st.form_submit_button()`, dan `st.rerun()`.")
-
-    st.sidebar.subheader("🛑 Kontrol Eksekusi")
-    emergency_stop = st.sidebar.checkbox(
-        "Aktifkan Tombol Darurat (Stop Aplikasi)",
-        value=False,
-        key="emergency_stop",
+    st.markdown('<div class="nav-group">SUMBER DATASET</div>', unsafe_allow_html=True)
+    uploaded_data = st.file_uploader(
+        "Upload dataset CSV",
+        type=["csv"],
+        key="global_dataset_upload",
+        help="CSV harus memiliki kolom quality untuk proses pemodelan.",
     )
-    if emergency_stop:
-        st.warning("Aplikasi dihentikan sementara melalui perintah `st.stop()`.")
-        st.stop()
-    st.success("Aplikasi berjalan normal (melewati pemeriksaan `st.stop()`).")
-
-    st.divider()
-    st.subheader("📝 Formulir Evaluasi & Prediksi Sampel Wine")
-    with st.form("wine_evaluation_form"):
-        f1, f2 = st.columns(2)
-        with f1:
-            analyst = st.text_input("Nama Penguji / Analis", value="Reza")
-            wine_type = st.selectbox("Jenis Wine", ["Red Wine", "White Wine"])
-            alcohol = st.number_input(
-                "Kadar Alkohol (%)", min_value=8.0, max_value=15.0,
-                value=10.5, step=0.1,
-            )
-        with f2:
-            ph = st.number_input("Tingkat pH", min_value=2.5, max_value=4.5, value=3.2, step=0.01)
-            volatile_acidity = st.number_input(
-                "Volatile Acidity", min_value=0.1, max_value=1.5,
-                value=0.5, step=0.01,
-            )
-            notes = st.text_area("Catatan Organoleptik (Opsional)")
-        submitted = st.form_submit_button("🚀 Kirim & Analisis Sampel")
-
-    if submitted:
-        st.markdown("### 📊 Hasil Analisis Sampel")
-        st.info(
-            f"**Analis:** {analyst}\n\n"
-            f"**Jenis:** {wine_type}\n\n"
-            f"**Parameter:** Alkohol = {alcohol}%, pH = {ph}, "
-            f"Volatile Acidity = {volatile_acidity}\n\n"
-            f"**Catatan:** {notes if notes else 'Tidak ada catatan khusus.'}"
-        )
-        if alcohol > 11.0:
-            st.success("🌟 Prediksi Kualitas: **Tinggi / Excellent** (berdasarkan aturan sederhana kadar alkohol).")
-        else:
-            st.warning("⚖️ Prediksi Kualitas: **Standar / Moderate** (berdasarkan aturan sederhana kadar alkohol).")
-
-    st.divider()
-    st.subheader("🔄 Kontrol Eksekusi Ulang (`st.rerun`)")
-    st.write("Tombol berikut memicu eksekusi ulang aplikasi secara manual.")
-    if st.button("🔄 Segarkan / Rerun Aplikasi"):
-        st.rerun()
+    st.caption("Jika tidak mengunggah file, aplikasi akan membaca dataset bawaan.")
 
 
 # =========================================================
-# MEDIA - DARI media.py
+# LOAD DATASET
 # =========================================================
-elif page == "🎬 Media":
-    st.title("🎬 Implementasi Menampilkan Media di Streamlit")
-    st.write("Contoh menampilkan gambar (`st.image`), audio (`st.audio`), dan video (`st.video`).")
-
-    st.subheader("1. Menampilkan Gambar (`st.image`)")
-    image_path = BASE_DIR / "bimbingan.jpg"
-    if Image is not None and image_path.exists():
-        image = Image.open(image_path)
-        st.image(image, caption="Dokumentasi Pengujian / Sampel Wine", use_container_width=True)
+try:
+    if uploaded_data is not None:
+        uploaded_data.seek(0)
+        df = read_uploaded_csv(uploaded_data)
+        source_label = "Dataset unggahan"
     else:
-        st.info(
-            "File bimbingan.jpg belum tersedia di folder aplikasi. "
-            "Tambahkan file tersebut untuk menampilkan dokumentasi gambar."
+        df = load_default_data()
+        source_label = "Dataset bawaan Wine Quality"
+    data_error = None
+except Exception as exc:
+    df = pd.DataFrame()
+    source_label = "Belum tersedia"
+    data_error = str(exc)
+
+if "model_result" not in st.session_state:
+    st.session_state.model_result = None
+if "optimized_result" not in st.session_state:
+    st.session_state.optimized_result = None
+
+# Clear a model trained on a previous uploaded dataset when the source changes.
+current_signature = (
+    source_label,
+    len(df),
+    tuple(df.columns),
+    str(df["quality"].sum()) if "quality" in df.columns else "no-quality",
+)
+if st.session_state.get("data_signature") != current_signature:
+    st.session_state.model_result = None
+    st.session_state.optimized_result = None
+    st.session_state.data_signature = current_signature
+
+
+# =========================================================
+# 1. BERANDA
+# =========================================================
+if active_page == "Beranda":
+    st.markdown("""
+    <div class="hero">
+      <div class="eyebrow">KELOMPOK 1 · MACHINE LEARNING PROJECT</div>
+      <div class="hero-title">Wine Quality<br>Prediction</div>
+      <div class="hero-copy">
+        Aplikasi Machine Learning end-to-end untuk mengeksplorasi karakteristik wine,
+        menyiapkan data, membangun model klasifikasi kualitas, mengevaluasi performa,
+        dan menghasilkan prediksi berdasarkan parameter fisikokimia.
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if data_error:
+        st.error(data_error)
+        st.info("Unggah dataset CSV melalui sidebar untuk mulai menggunakan aplikasi.")
+    else:
+        show_metrics(df)
+        left, right = st.columns([1.35, 1])
+        with left:
+            with card("preview"):
+                st.subheader("Pratinjau Dataset")
+                st.dataframe(df.head(8), width="stretch", height=320, hide_index=True)
+        with right:
+            with card("composition"):
+                st.subheader("Komposisi Jenis Wine")
+                if "wine_type" in df.columns:
+                    composition = (
+                        df["wine_type"].value_counts()
+                        .rename_axis("Jenis").reset_index(name="Jumlah")
+                    )
+                    fig = px.pie(
+                        composition, names="Jenis", values="Jumlah", hole=.65,
+                        color="Jenis", color_discrete_map=TYPE_COLORS,
+                    )
+                    show_chart(fig, 320)
+                else:
+                    st.info("Kolom jenis wine tidak tersedia.")
+        st.subheader("Alur Aplikasi")
+        steps = [
+            "Dataset", "EDA", "Persiapan Data", "PCA",
+            "Modelling", "Evaluasi", "Optimasi", "Prediksi",
+        ]
+        chips = "".join(
+            f"<div><b>{number}</b>{step}</div>" for number, step in enumerate(steps, 1)
+        )
+        st.markdown(f'<div class="flow">{chips}</div>', unsafe_allow_html=True)
+    st.info("Pilih tahapan melalui navigasi di sebelah kiri.")
+
+
+# =========================================================
+# 2. DASHBOARD ANALISIS
+# =========================================================
+elif active_page == "Dashboard Analisis":
+    page_header("PENGANTAR", "Dashboard Analisis",
+                "Ringkasan kondisi dataset dan indikator utama kualitas wine.")
+    if data_error:
+        st.error(data_error)
+    else:
+        show_metrics(df)
+        if "quality" not in df.columns:
+            st.warning("Kolom quality tidak tersedia pada dataset.")
+        else:
+            left, right = st.columns(2)
+            with left, card("distribution"):
+                st.subheader("Distribusi Quality")
+                quality_counts = (
+                    df["quality"].value_counts().sort_index()
+                    .rename_axis("Quality").reset_index(name="Jumlah")
+                )
+                fig = px.bar(quality_counts, x="Quality", y="Jumlah", text="Jumlah")
+                show_chart(fig, 360)
+            with right, card("average"):
+                st.subheader("Rata-rata Quality per Jenis")
+                if "wine_type" in df.columns:
+                    averages = df.groupby("wine_type", as_index=False)["quality"].mean()
+                    fig = px.bar(
+                        averages, x="wine_type", y="quality", color="wine_type",
+                        color_discrete_map=TYPE_COLORS, text_auto=".2f",
+                    )
+                    fig.update_layout(showlegend=False)
+                    show_chart(fig, 360)
+                else:
+                    st.info("Kolom wine_type tidak tersedia.")
+            with card("describe"):
+                st.subheader("Statistik Deskriptif")
+                st.dataframe(df.describe(include="all").T, width="stretch")
+
+
+# =========================================================
+# 3. TENTANG DATASET
+# =========================================================
+elif active_page == "Tentang Dataset":
+    page_header("PENGANTAR", "Tentang Dataset",
+                "Informasi sumber data, atribut, tipe data, dan statistik deskriptif.")
+    if data_error:
+        st.error(data_error)
+    else:
+        st.info(f"Sumber aktif: **{source_label}**")
+        show_metrics(df)
+        tab_structure, tab_stats = st.tabs(["Struktur Dataset", "Statistik Deskriptif"])
+        with tab_structure:
+            info = pd.DataFrame({
+                "Kolom": df.columns,
+                "Tipe Data": [str(dtype) for dtype in df.dtypes],
+                "Missing Value": [int(value) for value in df.isna().sum()],
+                "Jumlah Nilai Unik": [int(df[col].nunique()) for col in df.columns],
+            })
+            st.dataframe(info, width="stretch", height="content", hide_index=True)
+        with tab_stats:
+            st.dataframe(df.describe(include="all").T, width="stretch", height="content")
+
+
+# =========================================================
+# 4. EXPLORATORY DATA ANALYSIS
+# =========================================================
+elif active_page == "Eksplorasi Data (EDA)":
+    page_header("PENGANTAR", "Exploratory Data Analysis",
+                "Analisis distribusi, korelasi, outlier, dan hubungan antarfitur.")
+    if data_error:
+        st.error(data_error)
+    else:
+        features = numeric_features(df)
+        if not features:
+            st.warning("Tidak ada fitur numerik pada dataset.")
+        else:
+            show_metrics(df)
+            tab_dist, tab_corr, tab_outlier = st.tabs(
+                ["Distribusi", "Korelasi", "Outlier"]
+            )
+            with tab_dist:
+                selected_feature = st.selectbox("Pilih fitur", features)
+                fig = px.histogram(
+                    df, x=selected_feature, marginal="box", nbins=35,
+                    color="wine_type" if "wine_type" in df.columns else None,
+                    color_discrete_map=TYPE_COLORS,
+                )
+                show_chart(fig, 480)
+            with tab_corr:
+                corr_features = features + (["quality"] if "quality" in df.columns else [])
+                corr = df[corr_features].corr(numeric_only=True)
+                fig = px.imshow(
+                    corr, text_auto=".2f", color_continuous_scale="RdBu_r",
+                    zmin=-1, zmax=1, aspect="auto",
+                )
+                show_chart(fig, 600)
+            with tab_outlier:
+                selected_feature = st.selectbox(
+                    "Fitur untuk pemeriksaan outlier", features, key="outlier_feature"
+                )
+                fig = px.box(
+                    df, y=selected_feature,
+                    color="wine_type" if "wine_type" in df.columns else None,
+                    color_discrete_map=TYPE_COLORS,
+                    points="outliers",
+                )
+                show_chart(fig, 480)
+                st.caption("Boxplot membantu mengamati nilai yang berada di luar rentang umum.")
+
+
+# =========================================================
+# 5. DATA PREPARATION
+# =========================================================
+elif active_page == "Persiapan Data":
+    page_header("PERSIAPAN DATA", "Data Preparation",
+                "Periksa missing value dan duplikasi, lalu siapkan data untuk proses pemodelan.")
+    if data_error:
+        st.error(data_error)
+    else:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Missing Values", int(df.isna().sum().sum()), border=True)
+        c2.metric("Baris Duplikat", int(df.duplicated().sum()), border=True)
+        c3.metric("Fitur Numerik", len(numeric_features(df)), border=True)
+
+        st.subheader("Pemeriksaan Kualitas Data")
+        quality_table = pd.DataFrame({
+            "Missing Value": df.isna().sum(),
+            "Persentase Missing (%)": (df.isna().mean() * 100).round(2),
+            "Tipe Data": df.dtypes.astype(str),
+        })
+        st.dataframe(quality_table, width="stretch")
+
+        with card("options"):
+            st.subheader("Opsi Persiapan")
+            remove_duplicates = st.checkbox(
+                "Abaikan baris duplikat pada hasil persiapan", value=False
+            )
+            fill_missing = st.checkbox(
+                "Isi missing value fitur numerik menggunakan median", value=True
+            )
+        prepared = df.drop_duplicates().copy() if remove_duplicates else df.copy()
+        features = numeric_features(prepared)
+        if fill_missing:
+            for col in features:
+                prepared[col] = prepared[col].fillna(prepared[col].median())
+
+        st.subheader("Pratinjau Data Setelah Persiapan")
+        st.dataframe(prepared.head(10), width="stretch")
+        st.download_button(
+            "Download Data Hasil Persiapan",
+            prepared.to_csv(index=False).encode("utf-8"),
+            "wine_prepared.csv",
+            "text/csv",
+            type="primary",
+            icon=":material/download:",
+        )
+        st.caption(
+            "Saat training, imputasi dan scaling juga dilakukan di dalam Pipeline. "
+            "Dengan demikian, parameter preprocessing dipelajari dari data training."
         )
 
-    st.divider()
-    st.subheader("2. Pemutar Audio & Video")
-    media1, media2 = st.columns(2)
 
-    with media1:
-        st.markdown("#### 🎵 Pemutar Audio (`st.audio`)")
-        st.caption("Mendukung file .mp3 atau .wav.")
-        audio_path = BASE_DIR / "audio" / "baby.mp3"
-        if audio_path.exists():
-            st.audio(str(audio_path))
+# =========================================================
+# 6. PCA
+# =========================================================
+elif active_page == "Reduksi Dimensi (PCA)":
+    page_header("PERSIAPAN DATA", "Principal Component Analysis",
+                "Reduksi dimensi untuk melihat representasi fitur dalam komponen utama.")
+    if data_error:
+        st.error(data_error)
+    else:
+        features = numeric_features(df)
+        if len(features) < 2:
+            st.warning("PCA memerlukan minimal dua fitur numerik.")
         else:
-            st.info("File audio/baby.mp3 belum tersedia. Letakkan file audio di folder audio.")
+            variance_threshold = st.slider(
+                "Varians kumulatif yang ingin dipertahankan",
+                0.70, 0.99, 0.95, 0.01,
+            )
+            X_pca = df[features].apply(pd.to_numeric, errors="coerce")
+            X_pca = X_pca.fillna(X_pca.median()).fillna(0)
+            scaled = StandardScaler().fit_transform(X_pca)
+            pca = PCA(n_components=variance_threshold, random_state=42)
+            transformed = pca.fit_transform(scaled)
 
-    with media2:
-        st.markdown("#### 🎥 Pemutar Video (`st.video`)")
-        st.caption("Mendukung file .mp4.")
-        video_path = BASE_DIR / "audio" / "baby.mp4"
-        if video_path.exists():
-            st.video(str(video_path))
-        else:
-            st.info("File audio/baby.mp4 belum tersedia. Letakkan file video di folder audio.")
+            c1, c2 = st.columns(2)
+            c1.metric("Jumlah Komponen", int(pca.n_components_), border=True)
+            c2.metric(
+                "Total Varians Dijelaskan",
+                f"{pca.explained_variance_ratio_.sum() * 100:.2f}%",
+                border=True,
+            )
+            left, right = st.columns(2)
+            with left, card("variance"):
+                st.subheader("Explained Variance")
+                variance_df = pd.DataFrame({
+                    "Komponen": [
+                        f"PC{i+1}" for i in range(len(pca.explained_variance_ratio_))
+                    ],
+                    "Varians": pca.explained_variance_ratio_,
+                })
+                fig = px.bar(variance_df, x="Komponen", y="Varians")
+                show_chart(fig, 400)
+            with right, card("projection"):
+                st.subheader("PCA Projection")
+                if transformed.shape[1] >= 2:
+                    projection = pd.DataFrame(
+                        transformed[:, :2], columns=["PC1", "PC2"]
+                    )
+                    if "quality" in df.columns:
+                        projection["quality"] = df["quality"].astype(str).values
+                    fig = px.scatter(
+                        projection, x="PC1", y="PC2",
+                        color="quality" if "quality" in projection.columns else None,
+                        opacity=.65,
+                        category_orders={
+                            "quality": [str(v) for v in sorted(df["quality"].dropna().unique())]
+                        } if "quality" in projection.columns else None,
+                        color_discrete_sequence=[
+                            "#E9C97F", "#D4A94E", "#D18A5C", "#B5546A",
+                            "#8E2C48", "#5C1830", "#2E0A16",
+                        ],
+                    )
+                    show_chart(fig, 400)
+                else:
+                    st.info(
+                        "Hanya satu komponen yang memenuhi ambang varians. "
+                        "Turunkan ambang untuk mencoba menampilkan dua komponen."
+                    )
+            st.caption(
+                "PCA digunakan untuk eksplorasi dan visualisasi. Model klasifikasi "
+                "utama tetap dilatih menggunakan fitur asli."
+            )
 
 
 # =========================================================
-# FOOTER GLOBAL
+# 7. MODELLING & EVALUATION
 # =========================================================
-st.divider()
-st.caption(
-    "Master Dashboard Wine Quality | Kelompok 1 | "
-    "Streamlit, Pandas, NumPy, Altair, Plotly"
+elif active_page == "Modelling & Evaluasi":
+    page_header("PEMODELAN", "Modelling & Evaluation",
+                "Latih model multiclass classification untuk memprediksi skor quality asli.")
+    if data_error:
+        st.error(data_error)
+    else:
+        with card("settings"):
+            st.subheader("Konfigurasi Model")
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                model_name = st.selectbox(
+                    "Algoritma",
+                    [
+                        "Random Forest", "Extra Trees", "Gradient Boosting",
+                        "Logistic Regression", "Support Vector Machine",
+                    ],
+                )
+            with c2:
+                test_size = st.slider("Proporsi data testing", 0.1, 0.4, 0.2, 0.05)
+            with c3:
+                random_state = st.number_input("Random state", 0, 9999, 42)
+
+        st.info(
+            "Target klasifikasi adalah kolom quality dengan kelas sesuai skor asli "
+            "pada dataset (misalnya 3–9). Fitur prediktor menggunakan kolom numerik "
+            "selain quality."
+        )
+
+        if st.button(
+            "Train Model", type="primary", icon=":material/play_arrow:", width="stretch"
+        ):
+            try:
+                with st.spinner("Melatih model..."):
+                    st.session_state.model_result = train_model(
+                        df, model_name, test_size, int(random_state)
+                    )
+                    st.session_state.optimized_result = None
+            except Exception as exc:
+                st.error(f"Training gagal: {exc}")
+
+        result = st.session_state.model_result
+        if result is not None:
+            st.subheader(f"Hasil Evaluasi — {result['model_name']}")
+            show_model_scores(result["metrics"])
+
+            left, right = st.columns(2)
+            with left, card("matrix"):
+                st.subheader("Confusion Matrix")
+                labels = sorted(pd.unique(result["y_test"]).tolist())
+                cm = confusion_matrix(
+                    result["y_test"], result["predictions"], labels=labels
+                )
+                fig = px.imshow(
+                    cm,
+                    x=[str(value) for value in labels],
+                    y=[str(value) for value in labels],
+                    text_auto=True,
+                    color_continuous_scale=["#FBF5F7", "#C77A8D", "#5C1830"],
+                    labels={"x": "Predicted", "y": "Actual", "color": "Count"},
+                )
+                show_chart(fig, 430)
+            with right, card("report"):
+                st.subheader("Classification Report")
+                report = classification_report(
+                    result["y_test"], result["predictions"],
+                    output_dict=True, zero_division=0,
+                )
+                report_df = pd.DataFrame(report).T.round(3)
+                st.dataframe(report_df, width="stretch")
+                st.download_button(
+                    "Download Classification Report",
+                    report_df.to_csv().encode("utf-8"),
+                    "classification_report.csv",
+                    "text/csv",
+                    icon=":material/download:",
+                )
+        else:
+            st.warning("Belum ada model. Atur parameter lalu tekan Train Model.")
+
+
+# =========================================================
+# 8. MODEL OPTIMIZATION
+# =========================================================
+elif active_page == "Optimasi Model":
+    page_header("PEMODELAN", "Model Optimization",
+                "Cari kombinasi hyperparameter terbaik menggunakan RandomizedSearchCV.")
+    base = st.session_state.model_result
+    if base is None:
+        st.warning("Latih model terlebih dahulu pada halaman Modelling & Evaluasi.")
+    elif base["model_name"] not in ["Random Forest", "Extra Trees"]:
+        st.info("Demo optimasi saat ini disediakan untuk Random Forest dan Extra Trees.")
+    else:
+        with card("search"):
+            st.subheader("Pengaturan Pencarian")
+            c1, c2 = st.columns(2)
+            n_iter = c1.slider("Jumlah kombinasi yang diuji", 4, 24, 8, 2)
+            cv_folds = c2.slider("Jumlah fold cross-validation", 2, 5, 3)
+        if st.button(
+            "Jalankan Optimasi", type="primary", icon=":material/bolt:", width="stretch"
+        ):
+            params = {
+                "model__n_estimators": [150, 250, 350, 500],
+                "model__max_depth": [None, 8, 12, 18, 24],
+                "model__min_samples_split": [2, 4, 6, 10],
+                "model__min_samples_leaf": [1, 2, 3, 4],
+                "model__max_features": ["sqrt", "log2", None],
+            }
+            try:
+                with st.spinner("Mencari kombinasi hyperparameter terbaik..."):
+                    cv = StratifiedKFold(
+                        n_splits=cv_folds, shuffle=True, random_state=42
+                    )
+                    search = RandomizedSearchCV(
+                        base["pipeline"],
+                        param_distributions=params,
+                        n_iter=n_iter,
+                        scoring="f1_weighted",
+                        cv=cv,
+                        random_state=42,
+                        n_jobs=-1,
+                    )
+                    search.fit(base["X_train"], base["y_train"])
+                    predictions = search.best_estimator_.predict(base["X_test"])
+                    metrics = {
+                        "accuracy": accuracy_score(base["y_test"], predictions),
+                        "precision": precision_score(
+                            base["y_test"], predictions,
+                            average="weighted", zero_division=0,
+                        ),
+                        "recall": recall_score(
+                            base["y_test"], predictions,
+                            average="weighted", zero_division=0,
+                        ),
+                        "f1": f1_score(
+                            base["y_test"], predictions,
+                            average="weighted", zero_division=0,
+                        ),
+                    }
+                    st.session_state.optimized_result = {
+                        "pipeline": search.best_estimator_,
+                        "predictions": predictions,
+                        "metrics": metrics,
+                        "params": search.best_params_,
+                        "cv_score": search.best_score_,
+                    }
+            except Exception as exc:
+                st.error(f"Optimasi gagal: {exc}")
+
+        optimized = st.session_state.optimized_result
+        if optimized is not None:
+            st.subheader("Hasil Optimasi")
+            show_model_scores(optimized["metrics"])
+            st.write(f"**Best CV F1-score:** {optimized['cv_score']:.3f}")
+            with card("params"):
+                st.subheader("Best Hyperparameters")
+                st.json(optimized["params"])
+
+            comparison = pd.DataFrame([
+                {"Model": "Sebelum Optimasi", **base["metrics"]},
+                {"Model": "Setelah Optimasi", **optimized["metrics"]},
+            ])
+            st.dataframe(comparison, width="stretch", hide_index=True)
+            st.caption(
+                "Kedua hasil memakai test set yang sama. Optimasi tidak selalu "
+                "meningkatkan seluruh metrik."
+            )
+
+
+# =========================================================
+# 9. SINGLE SAMPLE PREDICTION
+# =========================================================
+elif active_page == "Prediksi Satu Sampel":
+    page_header("PENERAPAN", "Prediksi Satu Sampel",
+                "Masukkan parameter kimia wine untuk memperoleh estimasi skor quality.")
+    result = st.session_state.optimized_result or st.session_state.model_result
+    if result is None:
+        st.warning("Latih model terlebih dahulu pada halaman Modelling & Evaluasi.")
+    else:
+        features = st.session_state.model_result["features"]
+        defaults = df[features].median(numeric_only=True)
+        with st.form("single_prediction_form"):
+            st.caption("Nilai awal menggunakan median dataset aktif. Sesuaikan nilainya.")
+            columns = st.columns(3)
+            values = {}
+            for index, feature in enumerate(features):
+                with columns[index % 3]:
+                    default_value = float(defaults.get(feature, 0.0))
+                    values[feature] = st.number_input(
+                        feature,
+                        value=default_value,
+                        format="%.4f",
+                        key=f"single_{feature}",
+                    )
+            submitted = st.form_submit_button(
+                "Prediksi Kualitas", type="primary",
+                icon=":material/search:", width="stretch",
+            )
+
+        if submitted:
+            sample = pd.DataFrame([values], columns=features)
+            prediction = result["pipeline"].predict(sample)[0]
+            st.markdown(
+                '<div class="result"><span>ESTIMASI SKOR KUALITAS WINE</span>'
+                f"<strong>{prediction}</strong></div>",
+                unsafe_allow_html=True,
+            )
+            st.caption(
+                "Prediksi merupakan estimasi model berdasarkan pola data training, "
+                "bukan pengganti pengujian laboratorium."
+            )
+
+
+# =========================================================
+# 10. BATCH PREDICTION
+# =========================================================
+elif active_page == "Prediksi Massal (CSV)":
+    page_header("PENERAPAN", "Batch Prediction",
+                "Unggah CSV berisi fitur wine untuk memperoleh prediksi kualitas secara massal.")
+    result = st.session_state.optimized_result or st.session_state.model_result
+    if result is None:
+        st.warning("Latih model terlebih dahulu pada halaman Modelling & Evaluasi.")
+    else:
+        batch_file = st.file_uploader(
+            "Upload CSV untuk prediksi", type=["csv"], key="batch_csv"
+        )
+        st.caption(
+            "CSV harus memiliki seluruh kolom fitur yang digunakan model. "
+            "Kolom quality tidak wajib disertakan."
+        )
+        if batch_file is not None:
+            try:
+                batch = pd.read_csv(batch_file, sep=None, engine="python")
+                features = st.session_state.model_result["features"]
+                missing = [feature for feature in features if feature not in batch.columns]
+                if missing:
+                    st.error("Kolom fitur belum tersedia: " + ", ".join(missing))
+                else:
+                    predictions = result["pipeline"].predict(batch[features])
+                    output = batch.copy()
+                    output["predicted_quality"] = predictions
+                    st.subheader("Hasil Prediksi")
+                    st.dataframe(output, width="stretch", hide_index=True)
+                    st.metric("Jumlah Data Diprediksi", f"{len(output):,}", border=True)
+                    st.download_button(
+                        "Download Hasil Prediksi CSV",
+                        output.to_csv(index=False).encode("utf-8"),
+                        "wine_quality_predictions.csv",
+                        "text/csv",
+                        type="primary",
+                        icon=":material/download:",
+                    )
+            except Exception as exc:
+                st.error(f"Gagal memproses CSV: {exc}")
+
+
+# =========================================================
+# 11. CONCLUSION & RECOMMENDATIONS
+# =========================================================
+elif active_page == "Kesimpulan & Saran":
+    page_header("PENERAPAN", "Kesimpulan & Saran",
+                "Ringkasan proses analisis dan evaluasi berdasarkan eksperimen model.")
+    result = st.session_state.optimized_result or st.session_state.model_result
+    if result is None:
+        st.warning("Belum ada hasil pemodelan. Jalankan training terlebih dahulu.")
+    else:
+        metrics = result["metrics"]
+        st.subheader("Ringkasan Performa Model")
+        show_model_scores(metrics)
+
+        with card("conclusion"):
+            st.subheader("Kesimpulan")
+            st.write(
+                f"Model **{st.session_state.model_result['model_name']}** dilatih untuk "
+                "mengklasifikasikan skor quality berdasarkan fitur numerik dataset. "
+                "Evaluasi dilakukan menggunakan data testing yang dipisahkan dari data training."
+            )
+            st.write(
+                f"Pada eksperimen yang ditampilkan, model memperoleh accuracy "
+                f"**{metrics['accuracy']:.3f}** dan weighted F1-score **{metrics['f1']:.3f}**."
+            )
+
+    with card("suggestions"):
+        st.subheader("Saran Pengembangan")
+        st.markdown("""
+    - Membandingkan algoritma dengan skema pembagian data dan metrik yang konsisten.
+    - Memeriksa ketidakseimbangan kelas dan mempertimbangkan strategi penanganannya.
+    - Menguji generalisasi model pada dataset eksternal.
+    - Menambahkan interpretabilitas model, misalnya feature importance atau SHAP.
+    - Mendokumentasikan konfigurasi eksperimen agar hasil dapat direproduksi.
+    """)
+
+
+st.markdown(
+    '<div class="footer">WINE QUALITY ML · KELOMPOK 1 · '
+    'END-TO-END MACHINE LEARNING APPLICATION</div>',
+    unsafe_allow_html=True,
 )
