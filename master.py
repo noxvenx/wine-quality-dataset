@@ -25,18 +25,22 @@ import streamlit as st
 
 from sklearn.compose import ColumnTransformer
 from sklearn.decomposition import PCA
-from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier, GradientBoostingClassifier
+from sklearn.ensemble import (
+    ExtraTreesClassifier, RandomForestClassifier, RandomForestRegressor,
+    GradientBoostingClassifier
+)
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score, classification_report, confusion_matrix,
-    f1_score, precision_score, recall_score
+    f1_score, precision_score, recall_score,
+    mean_absolute_error, r2_score
 )
 from sklearn.model_selection import (
     train_test_split, RandomizedSearchCV, StratifiedKFold
 )
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.svm import SVC
 
 warnings.filterwarnings("ignore")
@@ -47,6 +51,8 @@ MEMBERS = [
     ("Muhammad Reza Alfian", "241011401720"),
     ("Rizki Novendra", "241011402562"),
 ]
+
+KELAS = "05TPLP010"  # ganti dengan kelas kalian
 
 # Palet warna grafik
 WINE = "#8E2C48"
@@ -296,6 +302,90 @@ def show_metrics(frame):
 
 
 # =========================================================
+# HELPERS PREDIKSI UNIVERSAL
+# =========================================================
+def read_any_csv(upload):
+    upload.seek(0)
+    header = upload.readline().decode("utf-8-sig", errors="ignore")
+    upload.seek(0)
+    # CSV satu kolom tidak punya pemisah untuk dideteksi otomatis
+    sep = None if any(mark in header for mark in ",;\t|") else ","
+    return pd.read_csv(upload, sep=sep, engine="python", encoding="utf-8-sig")
+
+
+def clean_features(frame, num_cols, cat_cols):
+    X = frame[num_cols + cat_cols].copy()
+    for col in num_cols:
+        X[col] = pd.to_numeric(X[col], errors="coerce")
+    for col in cat_cols:
+        X[col] = X[col].astype(str).astype(object).where(X[col].notna(), np.nan)
+    return X
+
+
+def train_universal(frame, target, features, task):
+    data = frame.dropna(subset=[target])
+    if len(data) < 10:
+        raise ValueError("Minimal 10 baris dengan target terisi.")
+    features = [c for c in features if data[c].notna().any()]
+    if not features:
+        raise ValueError("Semua kolom fitur kosong.")
+    num_cols = [
+        c for c in features
+        if pd.api.types.is_numeric_dtype(data[c])
+        and not pd.api.types.is_bool_dtype(data[c])
+    ]
+    cat_cols = [c for c in features if c not in num_cols]
+    X = clean_features(data, num_cols, cat_cols)
+
+    y = data[target]
+    stratify = None
+    if task == "Regresi":
+        y = pd.to_numeric(y, errors="coerce")
+        if y.isna().any():
+            raise ValueError("Regresi memerlukan target berupa angka.")
+        model = RandomForestRegressor(n_estimators=150, random_state=42)
+    else:
+        if not pd.api.types.is_numeric_dtype(y):
+            y = y.astype(str)
+        if y.nunique() < 2:
+            raise ValueError("Target harus memiliki minimal dua kelas.")
+        if y.value_counts().min() >= 2 and int(len(y) * 0.2) >= y.nunique():
+            stratify = y
+        model = RandomForestClassifier(
+            n_estimators=150, random_state=42, class_weight="balanced"
+        )
+
+    pipeline = Pipeline([
+        ("preprocessing", ColumnTransformer([
+            ("num", SimpleImputer(strategy="median"), num_cols),
+            ("cat", Pipeline([
+                ("imputer", SimpleImputer(strategy="most_frequent")),
+                ("encoder", OneHotEncoder(handle_unknown="ignore")),
+            ]), cat_cols),
+        ])),
+        ("model", model),
+    ])
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=stratify
+    )
+    pipeline.fit(X_train, y_train)
+    pred = pipeline.predict(X_test)
+    if task == "Regresi":
+        scores = {"MAE": mean_absolute_error(y_test, pred), "R²": r2_score(y_test, pred)}
+    else:
+        scores = {
+            "Accuracy": accuracy_score(y_test, pred),
+            "F1-score": f1_score(y_test, pred, average="weighted", zero_division=0),
+        }
+    pipeline.fit(X, y)  # model akhir memakai seluruh data
+    return {
+        "pipeline": pipeline, "scores": scores, "target": target,
+        "num": num_cols, "cat": cat_cols,
+    }
+
+
+# =========================================================
 # SIDEBAR NAVIGATION
 # =========================================================
 PAGES = {
@@ -317,6 +407,7 @@ PAGES = {
         "Prediksi Satu Sampel",
         "Prediksi Massal (CSV)",
         "Kesimpulan & Saran",
+        "Profil Kelompok",
     ],
 }
 
@@ -332,6 +423,7 @@ PAGE_ICONS = {
     "Prediksi Satu Sampel": "science",
     "Prediksi Massal (CSV)": "upload_file",
     "Kesimpulan & Saran": "fact_check",
+    "Profil Kelompok": "groups",
 }
 
 if "active_page" not in st.session_state:
@@ -928,39 +1020,91 @@ elif active_page == "Prediksi Satu Sampel":
 # =========================================================
 elif active_page == "Prediksi Massal (CSV)":
     page_header("PENERAPAN", "Batch Prediction",
-                "Unggah CSV berisi fitur wine untuk memperoleh prediksi kualitas secara massal.")
-    result = st.session_state.optimized_result or st.session_state.model_result
-    if result is None:
-        st.warning("Latih model terlebih dahulu pada halaman Modelling & Evaluasi.")
+                "Latih model dari CSV apa pun, lalu prediksi banyak data sekaligus.")
+
+    st.subheader("1. Data latih")
+    train_file = st.file_uploader(
+        "Upload CSV yang kolom targetnya sudah terisi", type=["csv"], key="uni_train"
+    )
+    if train_file is not None:
+        try:
+            train = read_any_csv(train_file)
+            target = st.selectbox(
+                "Kolom target (yang ingin diprediksi)", list(train.columns),
+                index=len(train.columns) - 1,
+            )
+            options = [c for c in train.columns if c != target]
+            # Kolom ID atau teks yang unik di tiap baris tidak dipilih otomatis
+            defaults = [
+                c for c in options
+                if str(c).lower() != "id" and not str(c).startswith("Unnamed")
+                and (pd.api.types.is_numeric_dtype(train[c])
+                     or train[c].nunique() <= 50)
+            ]
+            features = st.multiselect(
+                "Kolom fitur", options, default=defaults,
+                key=f"uni_features_{train_file.file_id}_{target}",
+            )
+            continuous = (
+                pd.api.types.is_numeric_dtype(train[target])
+                and train[target].nunique() > 20
+            )
+            task = st.radio(
+                "Jenis prediksi", ["Klasifikasi", "Regresi"],
+                index=int(continuous), horizontal=True,
+                key=f"uni_task_{train_file.file_id}_{target}",
+            )
+            signature = (train_file.file_id, target, tuple(features), task)
+            saved = st.session_state.get("uni_model")
+            if saved and saved["signature"] != signature:
+                del st.session_state["uni_model"]
+            if st.button("Latih model", type="primary", disabled=not features):
+                with st.spinner("Melatih model..."):
+                    trained = train_universal(train, target, features, task)
+                    trained.update(signature=signature, file=train_file.name)
+                    st.session_state.uni_model = trained
+        except Exception as exc:
+            st.error(f"Gagal melatih model: {exc}")
+
+    model = st.session_state.get("uni_model")
+    if model is None:
+        st.info("Latih model terlebih dahulu untuk membuka langkah prediksi.")
     else:
+        used = model["num"] + model["cat"]
+        st.caption(f"Model aktif: {model['file']}, target {model['target']}.")
+        for column, (label, value) in zip(st.columns(2), model["scores"].items()):
+            column.metric(label, f"{value:.3f}", border=True)
+
+        st.subheader("2. Data yang akan diprediksi")
+        st.download_button(
+            "Download template CSV",
+            pd.DataFrame(columns=used).to_csv(index=False).encode("utf-8"),
+            "template_prediksi.csv", "text/csv", icon=":material/download:",
+        )
         batch_file = st.file_uploader(
             "Upload CSV untuk prediksi", type=["csv"], key="batch_csv"
         )
-        st.caption(
-            "CSV harus memiliki seluruh kolom fitur yang digunakan model. "
-            "Kolom quality tidak wajib disertakan."
-        )
         if batch_file is not None:
             try:
-                batch = pd.read_csv(batch_file, sep=None, engine="python")
-                features = st.session_state.model_result["features"]
-                missing = [feature for feature in features if feature not in batch.columns]
+                batch = read_any_csv(batch_file)
+                missing = [str(c) for c in used if c not in batch.columns]
                 if missing:
                     st.error("Kolom fitur belum tersedia: " + ", ".join(missing))
+                elif batch.empty:
+                    st.warning("CSV belum berisi data.")
                 else:
-                    predictions = result["pipeline"].predict(batch[features])
                     output = batch.copy()
-                    output["predicted_quality"] = predictions
+                    output[f"predicted_{model['target']}"] = model["pipeline"].predict(
+                        clean_features(batch, model["num"], model["cat"])
+                    )
                     st.subheader("Hasil Prediksi")
                     st.dataframe(output, width="stretch", hide_index=True)
                     st.metric("Jumlah Data Diprediksi", f"{len(output):,}", border=True)
                     st.download_button(
                         "Download Hasil Prediksi CSV",
                         output.to_csv(index=False).encode("utf-8"),
-                        "wine_quality_predictions.csv",
-                        "text/csv",
-                        type="primary",
-                        icon=":material/download:",
+                        "hasil_prediksi.csv", "text/csv",
+                        type="primary", icon=":material/download:",
                     )
             except Exception as exc:
                 st.error(f"Gagal memproses CSV: {exc}")
@@ -1001,6 +1145,18 @@ elif active_page == "Kesimpulan & Saran":
     - Menambahkan interpretabilitas model, misalnya feature importance atau SHAP.
     - Mendokumentasikan konfigurasi eksperimen agar hasil dapat direproduksi.
     """)
+
+
+# =========================================================
+# 12. PROFIL KELOMPOK
+# =========================================================
+elif active_page == "Profil Kelompok":
+    page_header("PENERAPAN", "Profil Kelompok", "Anggota Kelompok 1.")
+    for column, (name, nim) in zip(st.columns(len(MEMBERS)), MEMBERS):
+        with column, card(f"profile_{nim}"):
+            st.subheader(name)
+            st.write(f"NIM: {nim}")
+            st.write(f"Kelas: {KELAS}")
 
 
 st.markdown(
